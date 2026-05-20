@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>관리자 - susurrer</title>
+  <link rel="stylesheet" href="css/style.css?v=20260520" />
+  <link rel="stylesheet" href="css/admin.css?v=20260520" />
+</head>
+<body class="admin-body">
+<div class="admin-layout">
+  <aside class="admin-sidebar">
+    <div class="admin-logo">susurrer<em>Admin</em></div>
+    <nav class="admin-nav" aria-label="관리자 메뉴">
+      <button class="anav-btn active" data-tab="products">상품 등록</button>
+      <button class="anav-btn" data-tab="orders">주문 목록</button>
+    </nav>
+    <a href="index.html" class="admin-back">쇼핑몰로 이동</a>
+  </aside>
+
+  <main class="admin-main">
+    <section class="tab-pane active" id="tab-products">
+      <div class="admin-topbar">
+        <div>
+          <h1>상품 관리</h1>
+          <p class="admin-sub" id="mode-label">상품을 등록하고 삭제할 수 있습니다.</p>
+        </div>
+        <button class="btn-primary btn-small" id="show-add-form">상품 등록</button>
+      </div>
+
+      <div class="admin-form-wrap" id="add-product-form" hidden>
+        <h2>새 상품 등록</h2>
+        <form id="product-form">
+          <div class="form-row">
+            <label>상품명 <span class="req">*</span>
+              <input type="text" id="p-name" required placeholder="린넨 쿠션 커버" />
+            </label>
+            <label>카테고리 <span class="req">*</span>
+              <select id="p-category" required>
+                <option value="">선택</option>
+                <option value="fabric">패브릭</option>
+                <option value="wood">우드</option>
+                <option value="ceramic">세라믹</option>
+                <option value="glass">글라스</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label>가격 <span class="req">*</span>
+              <input type="number" id="p-price" min="1" required placeholder="35000" />
+            </label>
+            <label>재고
+              <input type="number" id="p-stock" min="0" placeholder="100" />
+            </label>
+          </div>
+          <label>이미지 URL
+            <input type="text" id="p-image" placeholder="https://... 또는 image/example.jpg" />
+          </label>
+          <label>상품 설명
+            <textarea id="p-desc" rows="3" placeholder="상품의 특징을 입력하세요."></textarea>
+          </label>
+          <div class="form-actions">
+            <button type="button" class="btn-outline" id="cancel-add">취소</button>
+            <button type="submit" class="btn-primary">저장</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>상품명</th>
+              <th>카테고리</th>
+              <th>가격</th>
+              <th>재고</th>
+              <th>등록일</th>
+              <th>관리</th>
+            </tr>
+          </thead>
+          <tbody id="products-tbody">
+            <tr><td colspan="6" class="table-loading">불러오는 중</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="tab-pane" id="tab-orders">
+      <div class="admin-topbar">
+        <div>
+          <h1>주문 목록</h1>
+          <p class="admin-sub">비회원 주문의 고객 정보, 상품, 금액, 상태를 확인합니다.</p>
+        </div>
+        <button class="btn-outline btn-small" id="refresh-orders">새로고침</button>
+      </div>
+
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>주문번호</th>
+              <th>주문자</th>
+              <th>연락처</th>
+              <th>상품</th>
+              <th>금액</th>
+              <th>상태</th>
+              <th>주문일</th>
+            </tr>
+          </thead>
+          <tbody id="orders-tbody">
+            <tr><td colspan="7" class="table-loading">불러오는 중</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-backdrop" id="order-modal" hidden>
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2>주문 상세</h2>
+      <button class="modal-close" id="modal-close">닫기</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<script type="module">
+import {
+  addProduct,
+  deleteProduct,
+  formatDate,
+  getOrders,
+  getProducts,
+  updateOrderStatus,
+  usingDemoMode
+} from "./js/store.js?v=20260520";
+
+let products = [];
+let orders = [];
+
+const categoryLabels = { fabric: "패브릭", wood: "우드", ceramic: "세라믹", glass: "글라스" };
+const statuses = ["주문접수", "결제확인", "배송준비", "배송중", "배송완료", "취소"];
+const money = value => `${Number(value || 0).toLocaleString()}원`;
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#039;"
+}[char]));
+
+if (usingDemoMode()) {
+  document.getElementById("mode-label").textContent = "Firebase 설정 전이라 브라우저 localStorage에 데모 데이터를 저장합니다.";
+}
+
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 2200);
+}
+
+document.querySelectorAll(".anav-btn").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll(".anav-btn").forEach(item => item.classList.remove("active"));
+    document.querySelectorAll(".tab-pane").forEach(item => item.classList.remove("active"));
+    button.classList.add("active");
+    document.getElementById(`tab-${button.dataset.tab}`).classList.add("active");
+    if (button.dataset.tab === "orders") loadOrders();
+  });
+});
+
+async function loadProducts() {
+  const tbody = document.getElementById("products-tbody");
+  tbody.innerHTML = `<tr><td colspan="6" class="table-loading">불러오는 중</td></tr>`;
+  try {
+    products = await getProducts();
+    renderProducts();
+  } catch (error) {
+    tbody.innerHTML = `<tr><td colspan="6" class="table-empty">상품을 불러오지 못했습니다. ${escapeHtml(error.message)}</td></tr>`;
+  }
+}
+
+function renderProducts() {
+  const tbody = document.getElementById("products-tbody");
+  if (!products.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="table-empty">등록된 상품이 없습니다.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = products.map(product => `
+    <tr>
+      <td>
+        <strong>${escapeHtml(product.name)}</strong>
+        ${product.imageUrl ? `<img class="thumb" src="${escapeHtml(product.imageUrl)}" alt="" />` : ""}
+      </td>
+      <td><span class="badge">${escapeHtml(product.categoryLabel || categoryLabels[product.category] || product.category)}</span></td>
+      <td>${money(product.price)}</td>
+      <td>${product.stock ?? "-"}</td>
+      <td>${formatDate(product.createdAt)}</td>
+      <td><button class="btn-outline btn-small btn-danger delete-product" data-id="${escapeHtml(product.id)}">삭제</button></td>
+    </tr>
+  `).join("");
+
+  tbody.querySelectorAll(".delete-product").forEach(button => {
+    button.addEventListener("click", async () => {
+      if (!confirm("상품을 삭제할까요?")) return;
+      await deleteProduct(button.dataset.id);
+      showToast("상품을 삭제했습니다.");
+      loadProducts();
+    });
+  });
+}
+
+document.getElementById("show-add-form").addEventListener("click", () => {
+  document.getElementById("add-product-form").hidden = false;
+  document.getElementById("show-add-form").hidden = true;
+});
+
+document.getElementById("cancel-add").addEventListener("click", () => {
+  document.getElementById("product-form").reset();
+  document.getElementById("add-product-form").hidden = true;
+  document.getElementById("show-add-form").hidden = false;
+});
+
+document.getElementById("product-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+
+  const category = document.getElementById("p-category").value;
+  const product = {
+    name: document.getElementById("p-name").value.trim(),
+    category,
+    categoryLabel: categoryLabels[category] || category,
+    price: Number(document.getElementById("p-price").value),
+    stock: document.getElementById("p-stock").value ? Number(document.getElementById("p-stock").value) : null,
+    imageUrl: document.getElementById("p-image").value.trim(),
+    description: document.getElementById("p-desc").value.trim()
+  };
+
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    await addProduct(product);
+    showToast("상품을 등록했습니다.");
+    form.reset();
+    document.getElementById("add-product-form").hidden = true;
+    document.getElementById("show-add-form").hidden = false;
+    loadProducts();
+  } catch (error) {
+    alert(`상품 저장 실패: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function loadOrders() {
+  const tbody = document.getElementById("orders-tbody");
+  tbody.innerHTML = `<tr><td colspan="7" class="table-loading">불러오는 중</td></tr>`;
+  try {
+    orders = await getOrders();
+    renderOrders();
+  } catch (error) {
+    tbody.innerHTML = `<tr><td colspan="7" class="table-empty">주문을 불러오지 못했습니다. ${escapeHtml(error.message)}</td></tr>`;
+  }
+}
+
+function renderOrders() {
+  const tbody = document.getElementById("orders-tbody");
+  if (!orders.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="table-empty">주문이 없습니다.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = orders.map(order => `
+    <tr class="order-row" data-id="${escapeHtml(order.id)}" style="cursor:pointer">
+      <td><code>${escapeHtml(order.id.slice(0, 8).toUpperCase())}</code></td>
+      <td>${escapeHtml(order.name)}</td>
+      <td>${escapeHtml(order.phone)}</td>
+      <td>${order.items?.length || 0}개 상품</td>
+      <td><strong>${money(order.total)}</strong></td>
+      <td>
+        <select class="status-select" data-id="${escapeHtml(order.id)}">
+          ${statuses.map(status => `<option ${order.status === status ? "selected" : ""}>${status}</option>`).join("")}
+        </select>
+      </td>
+      <td>${formatDate(order.createdAt)}</td>
+    </tr>
+  `).join("");
+
+  tbody.querySelectorAll(".order-row").forEach(row => {
+    row.addEventListener("click", event => {
+      if (event.target.tagName === "SELECT") return;
+      showOrderDetail(row.dataset.id);
+    });
+  });
+
+  tbody.querySelectorAll(".status-select").forEach(select => {
+    select.addEventListener("change", async () => {
+      await updateOrderStatus(select.dataset.id, select.value);
+      const order = orders.find(item => item.id === select.dataset.id);
+      if (order) order.status = select.value;
+      showToast("주문 상태를 변경했습니다.");
+    });
+  });
+}
+
+function showOrderDetail(orderId) {
+  const order = orders.find(item => item.id === orderId);
+  if (!order) return;
+
+  document.getElementById("modal-body").innerHTML = `
+    <div class="detail-section">
+      <p><b>주문번호</b> ${escapeHtml(order.id)}</p>
+      <p><b>주문자</b> ${escapeHtml(order.name)} / ${escapeHtml(order.phone)}</p>
+      <p><b>이메일</b> ${escapeHtml(order.email || "-")}</p>
+    </div>
+    <div class="detail-section">
+      <p><b>받는 분</b> ${escapeHtml(order.recipient)}</p>
+      <p><b>주소</b> [${escapeHtml(order.postcode)}] ${escapeHtml(order.address1)} ${escapeHtml(order.address2 || "")}</p>
+      <p><b>요청사항</b> ${escapeHtml(order.deliveryNote || "없음")}</p>
+    </div>
+    <div class="detail-section">
+      <p><b>결제 방식</b> ${escapeHtml(order.payment)}</p>
+      <p><b>상태</b> ${escapeHtml(order.status)}</p>
+    </div>
+    <div class="detail-section">
+      <p><b>주문 상품</b></p>
+      ${(order.items || []).map(item => `
+        <div class="modal-item">
+          <span>${escapeHtml(item.name)}</span>
+          <span>x${item.qty} ${money(item.price * item.qty)}</span>
+        </div>
+      `).join("")}
+    </div>
+    <div class="detail-total">
+      <span>배송비 ${money(order.shipping)}</span>
+      <strong>총 ${money(order.total)}</strong>
+    </div>
+  `;
+  document.getElementById("order-modal").hidden = false;
+}
+
+document.getElementById("modal-close").addEventListener("click", () => {
+  document.getElementById("order-modal").hidden = true;
+});
+
+document.getElementById("order-modal").addEventListener("click", event => {
+  if (event.target === event.currentTarget) event.currentTarget.hidden = true;
+});
+
+document.getElementById("refresh-orders").addEventListener("click", loadOrders);
+
+loadProducts();
+</script>
+</body>
+</html>

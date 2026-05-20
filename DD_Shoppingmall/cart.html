@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>장바구니 - susurrer</title>
+  <link rel="stylesheet" href="css/style.css?v=20260520" />
+</head>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <a href="index.html" class="logo">susurrer</a>
+    <nav class="main-nav" aria-label="주요 메뉴">
+      <a href="index.html#products">상품</a>
+      <a href="admin.html">관리자</a>
+    </nav>
+    <a href="cart.html" class="cart-link" aria-label="장바구니">
+      장바구니 <span class="cart-badge" id="cart-badge">0</span>
+    </a>
+  </div>
+</header>
+
+<main class="page-main">
+  <div class="page-header">
+    <h1>장바구니</h1>
+    <p class="page-sub">주문할 상품과 수량을 확인하세요.</p>
+  </div>
+  <div class="cart-layout">
+    <section class="cart-items" id="cart-items"></section>
+    <aside class="cart-summary">
+      <h2>주문 요약</h2>
+      <div class="summary-row"><span>상품 합계</span><span id="subtotal">0원</span></div>
+      <div class="summary-row"><span>배송비</span><span id="shipping">0원</span></div>
+      <div class="summary-row total-row"><span>총 결제금액</span><span id="total">0원</span></div>
+      <a href="checkout.html" class="btn-primary btn-full" id="checkout-btn">주문서 작성</a>
+      <p class="summary-note">50,000원 이상 구매 시 무료 배송</p>
+    </aside>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <span>2026 susurrer</span>
+  <a href="index.html">상품 목록</a>
+</footer>
+
+<script type="module">
+import { Cart } from "./js/cart.js?v=20260520";
+
+const money = value => `${Number(value || 0).toLocaleString()}원`;
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#039;"
+}[char]));
+
+function render() {
+  Cart.updateBadge();
+  const items = Cart.getAll();
+  const subtotal = Cart.total();
+  const shipping = items.length && subtotal < 50000 ? 3000 : 0;
+  const total = subtotal + shipping;
+  const container = document.getElementById("cart-items");
+
+  document.getElementById("subtotal").textContent = money(subtotal);
+  document.getElementById("shipping").textContent = shipping ? money(shipping) : "무료";
+  document.getElementById("total").textContent = money(total);
+
+  const checkout = document.getElementById("checkout-btn");
+  checkout.style.pointerEvents = items.length ? "auto" : "none";
+  checkout.style.opacity = items.length ? "1" : ".5";
+
+  if (!items.length) {
+    container.innerHTML = `
+      <div class="cart-empty">
+        <p>장바구니가 비어 있습니다.</p>
+        <a href="index.html" class="btn-primary">상품 보러가기</a>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = items.map(item => `
+    <article class="cart-item">
+      <a class="ci-img" href="product.html?id=${encodeURIComponent(item.id)}">
+        ${item.imageUrl ? `<img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" />` : ""}
+      </a>
+      <div class="ci-info">
+        <span class="ci-cat">${escapeHtml(item.categoryLabel || item.category || "")}</span>
+        <a class="ci-name" href="product.html?id=${encodeURIComponent(item.id)}">${escapeHtml(item.name)}</a>
+        <span class="ci-unit-price">${money(item.price)}</span>
+      </div>
+      <div class="qty-control ci-qty">
+        <button class="qty-btn" data-action="dec" data-id="${escapeHtml(item.id)}">-</button>
+        <strong>${item.qty}</strong>
+        <button class="qty-btn" data-action="inc" data-id="${escapeHtml(item.id)}">+</button>
+      </div>
+      <div class="ci-total">${money(item.price * item.qty)}</div>
+      <button class="btn-outline btn-small btn-danger ci-remove" data-id="${escapeHtml(item.id)}">삭제</button>
+    </article>
+  `).join("");
+
+  container.querySelectorAll(".qty-btn").forEach(button => {
+    button.addEventListener("click", () => {
+      const item = Cart.getAll().find(entry => entry.id === button.dataset.id);
+      if (!item) return;
+      if (button.dataset.action === "inc") Cart.updateQty(item.id, item.qty + 1);
+      else if (item.qty > 1) Cart.updateQty(item.id, item.qty - 1);
+      else Cart.remove(item.id);
+      render();
+    });
+  });
+
+  container.querySelectorAll(".ci-remove").forEach(button => {
+    button.addEventListener("click", () => {
+      Cart.remove(button.dataset.id);
+      render();
+    });
+  });
+}
+
+render();
+</script>
+</body>
+</html>

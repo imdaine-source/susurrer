@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>susurrer 쇼핑몰 MVP</title>
+  <link rel="stylesheet" href="css/style.css?v=20260520" />
+</head>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <a href="index.html" class="logo">susurrer</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="hero-inner"></div>
+</section>
+
+<div class="filter-bar" id="products">
+  <div class="filter-inner">
+    <div class="filter-pills">
+      <button class="pill active" data-filter="all">전체</button>
+      <button class="pill" data-filter="fabric">패브릭</button>
+      <button class="pill" data-filter="wood">우드</button>
+      <button class="pill" data-filter="ceramic">세라믹</button>
+      <button class="pill" data-filter="glass">글라스</button>
+    </div>
+    <span class="product-count" id="product-count">불러오는 중</span>
+    <div class="filter-actions">
+      <a href="admin.html" class="filter-action-btn">관리자</a>
+      <a href="cart.html" class="cart-link filter-action-btn" aria-label="장바구니">
+        장바구니 <span class="cart-badge" id="cart-badge">0</span>
+      </a>
+    </div>
+  </div>
+</div>
+
+<main class="product-grid-wrap">
+  <div class="product-grid" id="product-grid"></div>
+  <p class="empty-msg" id="empty-msg" hidden>이 카테고리에 등록된 상품이 없습니다.</p>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<footer class="site-footer">
+  <span>2026 susurrer</span>
+  <a href="admin.html">관리자 페이지</a>
+</footer>
+
+<script type="module">
+import { Cart } from "./js/cart.js?v=20260520";
+import { getProducts, usingDemoMode } from "./js/store.js?v=20260520";
+
+Cart.updateBadge();
+
+let allProducts = [];
+let currentFilter = "all";
+
+const money = value => `${Number(value || 0).toLocaleString()}원`;
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#039;"
+}[char]));
+
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 2200);
+}
+
+function renderProducts() {
+  const grid = document.getElementById("product-grid");
+  const empty = document.getElementById("empty-msg");
+  const filtered = currentFilter === "all"
+    ? allProducts
+    : allProducts.filter(product => product.category === currentFilter);
+
+  document.getElementById("product-count").textContent = `${filtered.length}개 상품`;
+  empty.hidden = filtered.length > 0;
+
+  grid.innerHTML = filtered.map(product => `
+    <article class="product-card">
+      <a href="product.html?id=${encodeURIComponent(product.id)}" class="card-img-wrap" aria-label="${escapeHtml(product.name)} 상세 보기">
+        ${product.imageUrl
+          ? `<img src="${escapeHtml(product.imageUrl)}" alt="${escapeHtml(product.name)}" loading="lazy" />`
+          : ""}
+        <span class="card-category">${escapeHtml(product.categoryLabel || product.category)}</span>
+      </a>
+      <div class="card-body">
+        <h2 class="card-name"><a href="product.html?id=${encodeURIComponent(product.id)}">${escapeHtml(product.name)}</a></h2>
+        <p class="card-desc">${escapeHtml(product.description || "")}</p>
+        <div class="card-footer">
+          <span class="price">${money(product.price)}</span>
+          <div class="card-actions">
+            <a class="btn-outline btn-small" href="product.html?id=${encodeURIComponent(product.id)}">상세</a>
+            <button class="icon-btn" data-id="${escapeHtml(product.id)}" aria-label="장바구니 담기">+</button>
+          </div>
+        </div>
+      </div>
+    </article>
+  `).join("");
+
+  grid.querySelectorAll(".icon-btn").forEach(button => {
+    button.addEventListener("click", () => {
+      const product = allProducts.find(item => item.id === button.dataset.id);
+      if (!product) return;
+      Cart.add(product);
+      showToast("장바구니에 담았습니다.");
+    });
+  });
+}
+
+document.querySelectorAll(".pill").forEach(button => {
+  button.addEventListener("click", () => {
+    currentFilter = button.dataset.filter;
+    document.querySelectorAll(".pill").forEach(item => item.classList.toggle("active", item === button));
+    renderProducts();
+  });
+});
+
+async function init() {
+  try {
+    allProducts = await getProducts();
+    renderProducts();
+    if (usingDemoMode()) showToast("Firebase 설정 전이라 브라우저 데모 데이터로 실행 중입니다.");
+  } catch (error) {
+    document.getElementById("product-grid").innerHTML = `<p class="empty-msg">상품을 불러오지 못했습니다. ${escapeHtml(error.message)}</p>`;
+  }
+}
+
+init();
+</script>
+</body>
+</html>
